@@ -121,7 +121,7 @@ details.assume ul b{color:var(--sub)}
 </head>
 <body>
 <main>
-<div class="top"><h1>有无 KV 缓存存储 · 服务能力对比计算器</h1><span class="ver">v2.5</span></div>
+<div class="top"><h1>有无 KV 缓存存储 · 服务能力对比计算器</h1><span class="ver">v2.6</span></div>
 <p class="subline">按物理规格推算 · 左栏为参数；右侧三栏依次为「仅 HBM 缓存」「HBM+L2 缓存」「HBM+L2+KV 存储」，同一套算法</p>
 
 <div class="layout">
@@ -171,9 +171,9 @@ details.assume ul b{color:var(--sub)}
           <option value="604800">7 天 — 周级回访/长期知识库</option>
         </select><div class="hint" id="reusehint"></div></div>
       </div>
-      <h3>忙闲负荷（磨损用）</h3>
+      <h3>忙闲负荷（容量窗口 / 磨损用）</h3>
       <div class="f" style="grid-column:1/-1">
-        <label><b>忙闲分时负荷</b>（% 峰值，用于磨损的 24h 加权）</label>
+        <label><b>忙闲分时负荷</b>（% 峰值，用于容量窗口与磨损的 24h 加权）</label>
         <div style="display:flex;flex-direction:column;gap:7px;font-size:13px;color:var(--sub)">
           <div style="display:flex;align-items:center;gap:6px;white-space:nowrap;flex-wrap:wrap">
             <span style="color:var(--ink);font-weight:600">繁忙</span>
@@ -204,7 +204,7 @@ details.assume ul b{color:var(--sub)}
         <div class="f"><label><b>期待寿命</b>（年）</label><input id="elife" type="number" value="3" step="1" min="0.5"></div>
         <div class="f"><label><b>总 IOPS</b>（选填）</label><input id="iops" type="number" step="1000" min="0" placeholder="留空=不约束"></div>
       </div>
-      <p class="hintline">命中率 = 历史 ÷（历史+新增）；保留窗口为派生值（容量 ÷ 写入速率），无需输入。</p>
+      <p class="hintline">命中率 = 历史 ÷（历史+新增）；保留窗口为派生值（容量 ÷ 忙闲加权写入速率），无需输入。</p>
     </div>
   </aside>
 
@@ -224,9 +224,9 @@ details.assume ul b{color:var(--sub)}
 <li><b>缓存容量归属</b>：HBM 前缀缓存按 <b>P 池</b>可用显存计（P 实例的总 HBM 0.9 − k×权重），L2 按 P 池节点的 host DRAM 计；②③ 各自重选 P/D，因此缓存容量随配比变化。</li>
 <li><b>部署自动选优</b>：每档卡片自动比较 TP+PP、DCP=4、DP+EP32/128，取 λ 最大者（同时重解 P/D 配比）；DP+EP 按“注意力每卡复制、专家/EP 分散、KV 不复制”建模，并按 EP 规模扣 all-to-all（EP32 ×0.8、EP128 ×0.65）；DCP 扣 15%。</li>
 <li><b>KV 复制因子</b>：MLA 的 <code>num_kv_heads=1</code>，TP>1 时 latent 在每个 rank 全量复制（F=TP）——vLLM 的 <code>is_kv_replicated</code> 即按“TP > KV 头数”判定，HuggingFace 的 MLA 部署说明也明确“TP replicates the latent cache on every rank”（<a href="https://github.com/vllm-project/vllm/blob/main/vllm/distributed/kv_transfer/kv_connector/utils.py" target="_blank">vLLM 源码</a>、<a href="https://huggingface.co/blog/hmellor/vllm-pr48250-transformers-mla" target="_blank">HF 说明</a>、<a href="https://github.com/sgl-project/sglang/blob/main/python/sglang/srt/mem_cache/hybrid_cache/hybrid_cache_controller.py" target="_blank">SGLang 源码</a>）；GQA 为 F=max(1, TP/KV头数)；SGLang 同样注明 MLA KV 在 TP rank 间复制、HiCache 只在 TP0 写入（<a href="https://github.com/sgl-project/sglang/blob/main/python/sglang/srt/mem_cache/mla_host_dedup.py" target="_blank">mla_host_dedup</a>）；若启用 DCP（Decode Context Parallelism），KV 按 DCP 大小条带化，等效 F=TP/DCP；hybrid 因模型表缺层比例，暂按 1 计并标注口径待定。</li>
-<li><b>分层命中拆分</b>：按「容量 ÷ 写入速率」算每层保留时间 R；复用按「层」两段近似——<b>HBM+L2 命中</b>占比 w<sub>L</sub>、间隔 T<sub>L</sub>，<b>KV 存储命中</b>占比 1−w<sub>L</sub>、间隔 T<sub>S</sub>，取 <b>p = w<sub>L</sub>·(1−e^(−R/T<sub>L</sub>)) + (1−w<sub>L</sub>)·(1−e^(−R/T<sub>S</sub>))</b>；HBM 份额 = h·p<sub>HBM</sub>，L2 份额 = h·(p<sub>L2</sub>−p<sub>HBM</sub>)，存储份额 = h·(p<sub>存储</sub>−p<sub>L2</sub>)。</li>
+<li><b>分层命中拆分</b>：按「容量 ÷ 忙闲加权写入速率」算每层保留时间 R；复用按「层」两段近似——<b>HBM+L2 命中</b>占比 w<sub>L</sub>、间隔 T<sub>L</sub>，<b>KV 存储命中</b>占比 1−w<sub>L</sub>、间隔 T<sub>S</sub>，取 <b>p = w<sub>L</sub>·(1−e^(−R/T<sub>L</sub>)) + (1−w<sub>L</sub>)·(1−e^(−R/T<sub>S</sub>))</b>；HBM 份额 = h·p<sub>HBM</sub>，L2 份额 = h·(p<sub>L2</sub>−p<sub>HBM</sub>)，存储份额 = h·(p<sub>存储</sub>−p<sub>L2</sub>)。</li>
 <li><b>use</b> = 命中不重算的比例（历史前缀 ÷ 前缀合计）；③ 的存储读回只对「只有存储留得住」的那部分计，HBM/L2 命中不占设备带宽。</li>
-<li><b>写入</b> = 新增前缀 + 本轮 decode 增量；<b>容量</b> = 按期待寿命与 DWPD 反推的磨损保底；<b>保留窗口</b> = 现有容量 ÷ 写入速率（派生值）。</li>
+<li><b>写入</b> = 新增前缀 + 本轮 decode 增量；<b>容量</b> = 按期待寿命与 DWPD 反推的磨损保底；<b>保留窗口</b> = 现有容量 ÷ 忙闲加权写入速率（派生值）。</li>
 <li><b>复用间隔档位</b>：30 秒（连续追问/同轮工具链）、5 分钟（会话内多轮，默认）、30 分钟（长会话/多轮代码迭代）、3 小时（跨会话回访/批处理）、24 小时（system prompt/固定文档跨天）；存储档位另有 7 天。5 分钟档对应 production 轨迹的会话中位 55 s 与 system prompt 中位 291 s（<a href="https://arxiv.org/abs/2609.28870" target="_blank">arXiv:2609.28870 §4.1</a>）。</li>
 <li><b>选型次序</b>：三场景<b>各自独立</b>重选 P/D 配比（加入新硬件后配比变化是工程常态）；先满足 TTFT 目标，再取有效供给（supply ÷ 形状惩罚）最大的实例组合。②加入 L2 后若命中显著提高，配比也会向 D 池倾斜（例如 L2 从 1 TB 增到 4 TB/节点时，② 的推荐配比会从 96/32 变成 64/64）。</li>
 <li>读写共用设备总带宽（= 单设备带宽×台数），λ 受 <b>(存储读回 + 写入)</b> 合计流量与合计 IOPS 约束；块 128 KB；未建模元数据/EC 与回读尾延迟（延迟只影响 TTFT 判断）。</li>
@@ -519,12 +519,13 @@ function evalMixed(b,sc,withStore){
   const lam=best.lam, outKV=nout*b.sTok, perReqWrite=(1-use)*S_pfx+outKV;
   const wrRead=lam*readPerReq, wrMiss=lam*perReqWrite;
   const tRead=(use>0&&totBW>0)?readPerReq*best.k/Math.max(1,totBW-wrMiss):0;
-  const daily=(withStore?wrMiss:lam*(S_pfx+outKV))*86400*b.w;
+  const wrMissW=wrMiss*b.w;
+  const daily=(withStore?wrMissW:lam*(S_pfx+outKV)*b.w)*86400;
   const wcap=elife*daily/(dwpd*DWPD_YEARS), capFinal=wcap;
   const lifeY=daily>0?(dwpd*capFinal*DWPD_YEARS/daily):Infinity;
   const devsNeed=capFinal>0?Math.ceil(capFinal/(capdev*1000)):0;
   const prefTok=withStore?b.fresh:b.prefix;
-  const capHave=devsIn*capdev*1000, effWinHave=wrMiss>0?capHave/(wrMiss*3600):Infinity;   // 窗口 = 容量 ÷ 写入速率（新前缀+输出）
+  const capHave=devsIn*capdev*1000, effWinHave=wrMissW>0?capHave/(wrMissW*3600):Infinity;   // 窗口 = 容量 ÷ 忙闲加权写入速率（新前缀+输出）
   const lifeHave=daily>0?(dwpd*capHave*DWPD_YEARS/daily):Infinity;
   const capOK=capHave>=capFinal, lifeOK=!Number.isFinite(lifeHave)||lifeHave>=elife;
   const bwOK=totBW>=(wrMiss+wrRead)*(1-1e-9);
@@ -536,7 +537,7 @@ function evalMixed(b,sc,withStore){
   const itlMs=1000/b.tps+stallMs;                                 // 平均 + chunk 阻塞
   return {ok:true,pd:false,best,inst:best,S_pfx:b.S_pfx,S:b.S,sTok:b.sTok,A_GB:b.A_GB,W:b.W,l2tb:b.l2tb,lam,lamRaw:best.lamRaw,capAll:best.capAll,dwell,tokps:lam*nout,prefTok,prefTokps:lam*prefTok,tps:b.tps,
     duty,stallMs,itlMs,
-    wrRead,wrMiss,wcap,capFinal,lifeY,devsNeed,devsIn,capdev,totBW,capHave,effWinHave,lifeHave,capOK,lifeOK,bwOK,tRead,
+    wrRead,wrMiss,wrMissW,wcap,capFinal,lifeY,devsNeed,devsIn,capdev,totBW,capHave,effWinHave,lifeHave,capOK,lifeOK,bwOK,tRead,
     prefillMs:best.ttftMs,readMs:tRead*1000,outKV,perReqWrite,daily,withStore,use,
     svc:best.ttftMs/1000+tRead+best.l2Ms/1000+dwell,ttftEff:best.ttftMs+tRead*1000+best.l2Ms,
     dwpd,elife,readPerReq,l2PerReq:best.l2PerReq,l2Ms:best.l2Ms,prefix:b.prefix,hist:b.hist,fresh:b.fresh,nout:b.nout};
@@ -553,21 +554,22 @@ function evalScene(b,sc,withStore){
   const perReqWrite=(1-use)*b.S_pfx+outKV;                       // 每请求新增落盘：新前缀 + 输出增量
   const wrRead=lam*best.readPerReq;                                // 设备读回 GB/s（只按存储份额）
   const wrMiss=lam*perReqWrite;                                  // 写入 GB/s（含 decode 增量）
-  const daily=(withStore?wrMiss:lam*(b.S_pfx+outKV))*86400*b.w;
+  const wrMissW=wrMiss*b.w;
+  const daily=(withStore?wrMissW:lam*(b.S_pfx+outKV)*b.w)*86400;
   const wcap=elife*daily/(dwpd*DWPD_YEARS);      // 满足期望寿命所需的最小容量
   const capFinal=wcap;
   const lifeY=daily>0?(dwpd*capFinal*DWPD_YEARS/daily):Infinity;
   const devsNeed=capFinal>0?Math.ceil(capFinal/(capdev*1000)):0;
   const totBW=Math.max(0,+$("bwdev").value||0)*devsIn;
   const capHave=devsIn*capdev*1000;                          // 现有采购容量（GB）
-  const effWinHave=wrMiss>0?capHave/(wrMiss*3600):Infinity;  // 现有容量能保留多久（按写入速率）
+  const effWinHave=wrMissW>0?capHave/(wrMissW*3600):Infinity;  // 现有容量能保留多久（按忙闲加权写入速率）
   const lifeHave=daily>0?(dwpd*capHave*DWPD_YEARS/daily):Infinity;
   const capOK=capHave>=capFinal, lifeOK=!Number.isFinite(lifeHave)||lifeHave>=elife;
   const bwOK=totBW>=(wrMiss+wrRead)*(1-1e-9);
   // 设备带宽是 P 池共享：单个实例分到 totBW/pP.k，因此每请求读回时间 = readPerReq×k/totBW
   const tRead=(best.use>0&&totBW>0)?(best.readPerReq*best.pP.k/Math.max(1,totBW-wrMiss)):0;
   const prefTok=withStore?b.fresh:b.prefix, prefTokps=lam*prefTok;
-  return {ok:true,pd:true,best,S_pfx:b.S_pfx,S:b.S,sTok:b.sTok,A_GB:b.A_GB,W:b.W,l2tb:b.l2tb,lam,lamRaw:lam,capAll,dwell,tokps:lam*b.nout,prefTok,prefTokps,tps:b.tps,duty:0,speed:b.tps,itlMs:1000/b.tps,goodput:lam,wrRead,wrMiss,wcap,capFinal,lifeY,devsNeed,devsIn,capdev,totBW,capHave,effWinHave,lifeHave,capOK,lifeOK,bwOK,
+  return {ok:true,pd:true,best,S_pfx:b.S_pfx,S:b.S,sTok:b.sTok,A_GB:b.A_GB,W:b.W,l2tb:b.l2tb,lam,lamRaw:lam,capAll,dwell,tokps:lam*b.nout,prefTok,prefTokps,tps:b.tps,duty:0,speed:b.tps,itlMs:1000/b.tps,goodput:lam,wrRead,wrMiss,wrMissW,wcap,capFinal,lifeY,devsNeed,devsIn,capdev,totBW,capHave,effWinHave,lifeHave,capOK,lifeOK,bwOK,
           tRead,prefillMs:best.pP.tpfEff*1000,readMs:tRead*1000,l2PerReq:best.l2PerReq,l2Ms:best.l2Ms,outKV,perReqWrite,
           daily,withStore,use,svc:best.pP.tpfEff+tRead+best.l2Ms/1000+dwell,ttftEff:(best.pP.tpfEff+tRead)*1000+best.l2Ms,
           dwpd,elife,readPerReq:best.readPerReq,prefix:b.prefix,hist:b.hist,fresh:b.fresh,nout:b.nout};
@@ -583,7 +585,7 @@ function tierShares(b,res,l2tb){
   const rep=isMix?((inst.g&&inst.g.rep)||1):(inst.rep||1);
   const capH=Math.max(0, (inst.used||inst.s*inst.k||0)*b.g*b.hbm*0.9 - (inst.k||1)*b.W);  // GB / 整个 P 池（扣权重）
   const slots=rep>0?capH/(rep*b.S):0;
-  const wrPool=Math.max(1e-9,res.wrMiss);
+  const wrPool=Math.max(1e-9,res.wrMissW!=null?res.wrMissW:res.wrMiss*(b.w||1));
   const RH=capH/wrPool;
   const capL=Math.max(0,l2tb||0)*1000*Math.max(1,inst.used||inst.s*inst.k||1);  // GB / P 池节点的 host DRAM
   const RL=capL/wrPool;
@@ -653,7 +655,7 @@ function outTable(res,withStore,note,scNote,mode){
         '<div><b>'+humanGB(res.capHave)+'</b><span>现有容量 · '+res.devsIn+' 台 × '+fmt(res.capdev,0)+' TB '+ok(res.capOK)+'</span>'+
           '<span class="sub">需求 '+humanGB(res.capFinal)+'（需 '+res.devsNeed+' 台，按寿命反推）</span></div>'+
         '<div><b>'+(Number.isFinite(res.effWinHave)?fmt(res.effWinHave,1)+' h':'–')+'</b><span>实际保留窗口（派生值）</span>'+
-          '<span class="sub">现有容量 ÷ 写入速率（新前缀+输出），约 '+fmt(res.effWinHave/24,1)+' 天</span></div>'+
+          '<span class="sub">现有容量 ÷ 忙闲加权写入速率（新前缀+输出），约 '+fmt(res.effWinHave/24,1)+' 天</span></div>'+
         '<div><b>'+(Number.isFinite(res.lifeHave)?fmt(res.lifeHave,1)+' 年':'–')+'</b><span>实际寿命 '+ok(res.lifeOK)+'</span>'+
           '<span class="sub">要求 ≥ '+fmt(res.elife,1)+' 年 ｜ DWPD×现有容量×5 年÷日写入</span></div>'+
         '<div><b>'+fmt(res.totBW)+'</b><span>现有带宽 GB/s '+ok(res.bwOK)+'</span>'+
@@ -696,11 +698,11 @@ function outTable(res,withStore,note,scNote,mode){
     if(res.readPerReq>0) rows.push(["存储读回 / 请求",fmt(res.readPerReq)+" GB"]);
     rows.push(["设备读回带宽",fmt(res.wrRead)+" GB/s（"+(res.totBW>0?(100*res.wrRead/res.totBW).toFixed(0)+"% 总带宽":"无设备")+"）"]);
     rows.push(["设备台数",(res.devsNeed>res.devsIn?'<span class="bad">需 '+res.devsNeed+' 台（现有 '+res.devsIn+'，不足）</span>':(res.devsNeed+" 台需求 / 现有 "+res.devsIn+" 台 ✓"))]);
-    const perReqKV=Math.max(1e-9,res.perReqWrite), wrRate=res.wrMiss;
+    const perReqKV=Math.max(1e-9,res.perReqWrite), wrRate=res.wrMissW;
     const fullKV=(res.S_pfx||0)+res.outKV;                        // 完整前缀 + 输出增量（直接取，不从写入量反推）
     rows.push(["可保存前缀数",(fullKV>0?fmt(res.capHave/fullKV,0):"–")+" 个（每前缀 "+humanGB(fullKV)+"）"]);
     rows.push(["每请求新增 KV",humanGB(perReqKV)]);
-    rows.push(["窗口反推式","容量 ÷ 写入速率 = "+humanGB(res.capHave)+" ÷ "+fmt(wrRate)+" GB/s"+(wrRate>0?" = "+fmt(res.capHave/(wrRate*3600),1)+" h":"")]);
+    rows.push(["窗口反推式","容量 ÷ 忙闲加权写入速率 = "+humanGB(res.capHave)+" ÷ "+fmt(wrRate)+" GB/s"+(wrRate>0?" = "+fmt(res.capHave/(wrRate*3600),1)+" h":"")]);
     rows.push(["容量需求（寿命反推）","按 DWPD "+fmt(res.dwpd,2)+"、期待 "+fmt(res.elife,1)+" 年 → "+humanGB(res.capFinal)+"（现有 "+humanGB(res.capHave)+"）"]);
     rows.push(["现有容量对应寿命",(Number.isFinite(res.lifeHave)?'<span class="'+(res.lifeHave>=res.elife?"good":"bad")+'">'+fmt(res.lifeHave,2)+" 年</span>":"–")]);
     const io=Math.max(0,+$("iops").value||0);
@@ -823,7 +825,7 @@ function recalc(){
   const b=Object.assign({},b0,{pd:true});
   const capTok=b.m.ctx||0;
   $("ctxhint").textContent="前缀合计 "+(b.prefix).toLocaleString()+" + 输出 "+b.nout.toLocaleString()+" token（模型上限 "+capTok.toLocaleString()+"）"+((b.prefix+b.nout)>capTok?" ⚠ 超出（含输出）":"");
-  $("whint").textContent="24h 负荷系数 w = "+(100*b.w).toFixed(1)+"%（影响日均写入、寿命与磨损保底容量）"+(b.busyH===0?"；起止相同按 0 小时繁忙计":"");
+  $("whint").textContent="24h 负荷系数 w = "+(100*b.w).toFixed(1)+"%（影响容量窗口、日均写入、寿命与磨损保底容量）"+(b.busyH===0?"；起止相同按 0 小时繁忙计":"");
   $("devhint").textContent="总带宽 = "+fmt(bwdev*devsIn)+" GB/s";
   $("l2hint").textContent=b.l2tb>0?("集群 L2 合计 "+fmt(b.l2tb*(b.nodes||0),0)+" TB（"+b.l2tb+" TB/节点；按双桶复用折算命中）"):"0 = 关闭 L2（只算 HBM 命中）";
   const gapTxt=s=>s<60?(s+" 秒"):(s<3600?fmt(s/60,0)+" 分钟":(s<86400?fmt(s/3600,1)+" 小时":fmt(s/86400,0)+" 天"));
