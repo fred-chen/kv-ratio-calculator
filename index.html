@@ -121,7 +121,7 @@ details.assume ul b{color:var(--sub)}
 </head>
 <body>
 <main>
-<div class="top"><h1>有无 KV 缓存存储 · 服务能力对比计算器</h1><span class="ver">v2.4</span></div>
+<div class="top"><h1>有无 KV 缓存存储 · 服务能力对比计算器</h1><span class="ver">v2.5</span></div>
 <p class="subline">按物理规格推算 · 左栏为参数；右侧三栏依次为「仅 HBM 缓存」「HBM+L2 缓存」「HBM+L2+KV 存储」，同一套算法</p>
 
 <div class="layout">
@@ -349,6 +349,7 @@ const GPUS=[
  ["摩尔线程 MTT S5000",1.0,0.5,80,"FP8 1000 TF（2026-02 官方公开），80GB HBM 1.6 TB/s（官方规格）",1.6],
  ["海光 BW1000（深算三号）",null,0.48,64,"FP16 480 TF（部署文档口径，官方未直接公布）；BW1000_H 低配档 130 TF；64GB HBM2e 1.6 TB/s（部署文档口径）",1.6],
  ["海光 BW1100",0.26,0.13,144,"144GB HBM3e 模组卡、原生 FP8；算力官方未公布，按 2026 白皮书配置表 FP8≈260 / FP16≈130 TF；显存带宽官方未公布，按同代 HBM3e 估算 3.35 TB/s（可手改）",3.35],
+ ["海光 S2000（未发布·参考值）",1.33,0.665,144,"FP8 稠密 1.33 PF / BF16 稠密 0.665 PF / FP4 2.66 PF；144GB HBM3e 3.4 TB/s（参考值，官方规格未发布）",3.4],
 ]
 const humanGB=g=>{
   const a=Math.abs(g);
