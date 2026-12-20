@@ -5,10 +5,10 @@
 | 页面 | URL |
 |---|---|
 | **新计算器**（有无 KV 缓存对比，P/D 分离） | https://www.chenp.net/kv-calc/ ｜ https://fred-chen.github.io/kv-ratio-calculator/ |
-| **旧计算器**（存档版） | https://www.chenp.net/kv-calc/old-calc/ ｜ https://fred-chen.github.io/kv-ratio-calculator/old-calc/ |
+| **旧计算器**（v1.10，新增海光 S2000 参考参数） | https://www.chenp.net/kv-calc/old-calc/ ｜ https://fred-chen.github.io/kv-ratio-calculator/old-calc/ |
 | 新计算器兼容别名 | `/offload.html`、`/offload/` |
 
-> 注意：根路径 `/` 现在是**新计算器**；旧计算器（单实例推导、无 P/D 对比）已移到 `/old-calc/`，内容与旧版逐字节一致（md5 `4d430a3b7c6fb77ba3c225763848f596`）。
+> 注意：根路径 `/` 现在是**新计算器**；旧计算器（单实例推导、无 P/D 对比）位于 `/old-calc/`。v1.10 在旧计算器 GPU 型号库中新增海光 S2000 参考参数（FP8 1.33 PF / BF16 0.665 PF / FP4 2.66 PF，144GB HBM3e 3.4 TB/s）；其余口径保持不变。
 
 单页静态计算器，无后端、数据不出浏览器。回答三个问题：
 
